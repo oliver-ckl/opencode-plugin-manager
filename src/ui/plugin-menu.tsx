@@ -17,7 +17,7 @@ type Item =
   | { type: "header"; label: string }
   | { type: "row"; row: PluginRow }
 
-export function PluginMenu(props: { onClose: () => void }) {
+export function PluginMenu() {
   const context = usePlugin()
   const [rows, setRows] = createSignal<PluginRow[]>([])
   const [sources, setSources] = createSignal<Source[]>([])
@@ -235,21 +235,28 @@ export function PluginMenu(props: { onClose: () => void }) {
       { id: "plugin-menu.toggle", bind: "space", run: toggle },
       { id: "plugin-menu.project", bind: "p", run: toggleProject },
       { id: "plugin-menu.refresh", bind: "r", run: () => void load() },
-      { id: "plugin-menu.close", bind: "escape", run: () => props.onClose() },
     ],
   }))
 
   return (
-    <box flexDirection="column" width="100%" height="100%" padding={1} gap={1}>
+    <box
+      flexDirection="column"
+      width="100%"
+      padding={1}
+      gap={1}
+      backgroundColor={context.theme.background.base}
+    >
       <box flexDirection="column">
-        <text fg={base()}>Plugin menu</text>
-        <text fg={muted()}>
+        <text fg={base()} wrapMode="none">
+          Plugin menu
+        </text>
+        <text fg={muted()} wrapMode="none">
           {displayPath(location())} · {rows().length} plugins
         </text>
       </box>
 
       <Show when={readOnly()}>
-        <text fg={muted()}>
+        <text fg={muted()} wrapMode="none">
           {serverLocal()
             ? "READ-ONLY: this location is not available locally."
             : "READ-ONLY: connected to a remote server or server identity is unavailable."}
@@ -257,27 +264,40 @@ export function PluginMenu(props: { onClose: () => void }) {
       </Show>
 
       <Show when={serverError()}>
-        <text fg={muted()}>Server identity check failed: {serverError()}</text>
+        <text fg={muted()} wrapMode="none">
+          Server identity check failed: {serverError()}
+        </text>
       </Show>
 
       <Show when={error()}>
-        <text fg={base()}>Error: {error()}</text>
+        <text fg={base()} wrapMode="none">
+          Error: {error()}
+        </text>
       </Show>
 
       <Show when={loading() && rows().length === 0}>
-        <text fg={muted()}>Loading plugins…</text>
+        <text fg={muted()} wrapMode="none">
+          Loading plugins…
+        </text>
       </Show>
 
       <Show when={!loading() && !error() && rows().length === 0}>
-        <text fg={muted()}>No non-builtin plugins found.</text>
+        <text fg={muted()} wrapMode="none">
+          No non-builtin plugins found.
+        </text>
       </Show>
 
       <For each={windowed().items}>
         {(item) =>
           item.type === "header" ? (
-            <text fg={muted()}>{item.label}</text>
+            <text fg={muted()} wrapMode="none">
+              {item.label}
+            </text>
           ) : (
-            <text fg={item.row === selectedRow() ? base() : muted()}>
+            <text
+              fg={item.row === selectedRow() ? base() : muted()}
+              wrapMode="none"
+            >
               {item.row === selectedRow() ? "› " : "  "}
               {marker(item.row.status)} {item.row.id} · {item.row.scope} · {statusText(item.row)}
               {item.row.features.length > 0 ? ` · ${item.row.features.join("/")}` : ""}
@@ -287,25 +307,32 @@ export function PluginMenu(props: { onClose: () => void }) {
       </For>
 
       <Show when={selectedRow()}>
-        <text fg={muted()}>{selectedRow()?.detail}</text>
+        <text fg={muted()} wrapMode="none">
+          {selectedRow()?.detail}
+        </text>
       </Show>
-
-      <box flexGrow={1} />
 
       <Show when={unmatched().length > 0}>
         <For each={unmatched().slice(0, 3)}>
           {(control) => (
-            <text fg={muted()}>
+            <text fg={muted()} wrapMode="none">
               Unmatched: {control.value} ({control.source.path ?? "console"})
             </text>
           )}
         </For>
         <Show when={unmatched().length > 3}>
-          <text fg={muted()}>…and {unmatched().length - 3} more</text>
+          <text fg={muted()} wrapMode="none">
+            …and {unmatched().length - 3} more
+          </text>
         </Show>
       </Show>
 
-      <text fg={muted()}>↑↓ move · space toggle · p off in project · r refresh · esc close</text>
+      <text fg={muted()} wrapMode="none">
+        ↑↓ move · space toggle · p off in project
+      </text>
+      <text fg={muted()} wrapMode="none">
+        r refresh · esc close
+      </text>
     </box>
   )
 }

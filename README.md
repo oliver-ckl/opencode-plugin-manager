@@ -7,15 +7,17 @@ hand.
 The immediate use case is A/B testing plugin bundles that register conflicting
 skills, but the same control works for any non-builtin plugin.
 
+See [docs/design.md](docs/design.md) for the full design.
+
 ## What it does
 
-- `/plugin-menu` opens a full-screen list.
+- `/plugin-menu` opens a lightweight dialog.
 - Each row shows the plugin ID, scope, source, feature badges, and effective
   state.
 - `space` toggles the plugin at the scope where it is installed.
 - `p` turns a globally installed plugin off for the current project only.
 - `r` refreshes from the OpenCode server and disk.
-- `esc` returns to the previous screen.
+- `esc` closes the dialog.
 
 The manager writes exact control entries such as `-superpowers` into the
 `plugins` array. It never edits declarations, options, wildcards, or other

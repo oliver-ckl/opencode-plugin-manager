@@ -252,12 +252,11 @@ lose a change; that limitation is documented.
 
 ## UI
 
-- `/plugin-menu` and a palette command named "Plugin menu" open a full-screen
-  plugin route.
-- The route remembers the previous route (home or session) and returns there on
-  Escape.
-- Header: title, current location, server connection status, and whether the
-  project config exists.
+- `/plugin-menu` and a palette command named "Plugin menu" open a large,
+  centered dialog.
+- The dialog host owns closing and Escape; the plugin no longer stores a
+  previous route.
+- Header: title, current location, and plugin count.
 - A read-only banner appears for remote servers or when no writable scope is
   available.
 - List grouped as `Global`, `This project`, `External`, and `Server only`.
@@ -270,11 +269,11 @@ lose a change; that limitation is documented.
   - `space`: toggle at the row's scope.
   - `p`: toggle "off in this project" for a global row.
   - `r`: refresh from the server and disk.
-  - `esc`: close and return to the previous route.
-- Footer hints mirror the keys and show the unmatched-control warning count.
+  - `esc`: close the dialog.
+- Footer hints mirror the keys and show unmatched controls.
 - Empty state explains that no non-builtin plugins are installed.
 - The visible list windows around the selection so it still works in a short
-  terminal.
+  dialog.
 
 Toggles show an immediate toast and optimistically update the row. The manager
 re-reads config immediately and asks the server for config and plugins again
@@ -348,8 +347,8 @@ temporary config directory; automated tests never toggle the user's real
 - Use `config.get` / `plugin.list` as the authority for discovery, precedence,
   and runtime state instead of walking the filesystem.
 - Use `jsonc-parser` rather than custom string surgery.
-- Use a full-screen route rather than a dialog, for room and stable keyboard
-  handling.
+- Use a large centered dialog rather than a full-screen route; the host owns
+  Escape/close and the menu is lightweight.
 - Put the plugin outside the auto-discovered `plugins/` directory and load it
   explicitly from `cli.json`, to avoid double-loading and reload churn.
 - Remote server, external documents, and TUI-only plugins are read-only or out
