@@ -62,6 +62,7 @@ export function declarationAt(
   return declaration({
     spec,
     scope,
+    id: spec,
     source: {
       kind: "document",
       path: `/config/${scope}/opencode.jsonc`,
@@ -75,9 +76,10 @@ export function declarationAt(
 
 export function controlAt(priority: number, scope: Scope, value: string): Control {
   const pattern = value.startsWith("-") ? value.slice(1) : value
+  const isOff = value.startsWith("-") || /[*?]/.test(value)
   return {
     value,
-    kind: value.startsWith("-")
+    kind: isOff
       ? /[*?]/.test(pattern)
         ? "wildcard-off"
         : "exact-off"
