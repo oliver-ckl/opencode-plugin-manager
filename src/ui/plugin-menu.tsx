@@ -1,11 +1,13 @@
 import type { ConfigEntry } from "@opencode/client"
 import { usePlugin } from "@opencode/plugin/tui"
 import { existsSync } from "node:fs"
-import { For, Show, createMemo, createSignal, onMount } from "solid-js"
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { disablePlugin, enablePlugin } from "../actions.ts"
 import { mergeCachedIds } from "../cache.ts"
 import { displayPath, globalConfigDir } from "../paths.ts"
 import { buildRows } from "../rows.ts"
 import type { Source } from "../sources.ts"
+import { defaultConfigPath } from "../targets.ts"
 import type { PluginRow, RowStatus, Scope } from "../types.ts"
 import { visibleWindow } from "../window.ts"
 
@@ -107,16 +109,102 @@ export function PluginMenu(props: { onClose: () => void }) {
     context.ui.toast.show({ title: "Plugin menu", message })
   }
 
-  const toggle = () => {
-    const row = selectedRow()
-    if (!row) return
-    toast("Toggle wiring comes next")
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined
+
+  const scheduleRefresh = (after?: () => void) => {
+    if (refreshTimer) clearTimeout(refreshTimer)
+    refreshTimer = setTimeout(async () => {
+      await load()
+      after?.()
+    }, 750)
   }
 
-  const toggleProject = () => {
+  onCleanup(() => {
+    if (refreshTimer) clearTimeout(refreshTimer)
+  })
+
+  const confirmCreate = async () => {
+    const file = defaultConfigPath("project", location(), globalDir())
+    return (
+      (await context.ui.dialog.confirm({
+        title: "Create project config?",
+        message: `Create ${file}?`,
+        label: { confirm: "Create", cancel: "Cancel" },
+      })) === true
+    )
+  }
+
+  const toggle = async () => {
     const row = selectedRow()
     if (!row) return
-    toast("Toggle wiring comes next")
+    if (readOnly()) {
+      toast("Read-only: this location is not available locally.")
+      return
+    }
+    const scope = row.scope
+    if ((scope !== "global" && scope !== "project") || !row.canToggleScope) {
+      toast("This plugin is read-only here.")
+      return
+    }
+
+    const result = row.configEnabled
+      ? await disablePlugin({
+          id: row.id,
+          scope,
+          sources: sources(),
+          location: location(),
+          globalDir: globalDir(),
+          confirmCreate,
+        })
+      : await enablePlugin({ id: row.id, scope, sources: sources() })
+
+    if (!result.ok) {
+      if (result.error !== "Cancelled.") toast(result.error)
+      return
+    }
+
+    toast("Updating…")
+    await load()
+    scheduleRefresh(() => {
+      const refreshed = rows().find((entry) => entry.id === row.id && entry.scope === row.scope)
+      if (refreshed) toast(toggleMessage(refreshed))
+    })
+  }
+
+  const toggleProject = async () => {
+    const row = selectedRow()
+    if (!row) return
+    if (readOnly()) {
+      toast("Read-only: this location is not available locally.")
+      return
+    }
+    if (!row.canToggleProject) {
+      toast("No project override is available for this plugin.")
+      return
+    }
+
+    const result = row.projectOverride
+      ? await enablePlugin({ id: row.id, scope: "project", sources: sources() })
+      : await disablePlugin({
+          id: row.id,
+          scope: "project",
+          sources: sources(),
+          location: location(),
+          globalDir: globalDir(),
+          confirmCreate,
+        })
+
+    if (!result.ok) {
+      if (result.error !== "Cancelled.") toast(result.error)
+      return
+    }
+
+    toast("Updating…")
+    await load()
+    scheduleRefresh(() => {
+      const refreshed = rows().find((entry) => entry.id === row.id && entry.scope === row.scope)
+      if (refreshed) toast(toggleMessage(refreshed))
+    })
   }
 
   context.keymap.layer(() => ({
@@ -232,6 +320,31 @@ function statusText(row: PluginRow): string {
       return "not loaded"
     case "server-only":
       return "server only"
+  }
+}
+
+function toggleMessage(row: PluginRow): string {
+  switch (row.status.kind) {
+    case "on":
+      return `${row.id} on`
+    case "off":
+      if (row.status.reason === "wildcard") {
+        return `${row.id} still off (${row.status.pattern})`
+      }
+      if (row.status.scope === "external") {
+        return `${row.id} is controlled by ${row.status.source?.path ?? "external config"}`
+      }
+      return `${row.id} off (${row.status.scope})`
+    case "off-in-project":
+      return `${row.id} off in this project`
+    case "failed":
+      return `${row.id} failed`
+    case "not-loaded":
+      return `${row.id} not loaded`
+    case "shadowed":
+      return `${row.id} shadowed by ${row.status.by}`
+    case "server-only":
+      return `${row.id} is server-only`
   }
 }
 
