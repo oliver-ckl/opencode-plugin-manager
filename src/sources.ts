@@ -87,10 +87,10 @@ export function parsePluginEntries(
 ): { declarations: Declaration[]; controls: Control[] } {
   const declarations: Declaration[] = []
   const controls: Control[] = []
-  const seen = new Set<string>()
 
   for (const source of sources) {
     if (source.kind !== "document") continue
+    const seen = new Set<string>()
 
     source.entries.forEach((entry, index) => {
       if (typeof entry === "string") {
