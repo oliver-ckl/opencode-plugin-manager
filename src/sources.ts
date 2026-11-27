@@ -56,7 +56,12 @@ export interface LocalPlugin {
 
 export function buildSources(
   entries: readonly ConfigEntry[],
-  ctx: { globalDir: string; location: string; exists: (path: string) => boolean },
+  ctx: {
+    globalDir: string
+    location: string
+    exists: (path: string) => boolean
+    writable?: (path: string) => boolean
+  },
 ): Source[] {
   return entries.map((entry, priority): Source => {
     if (entry.type === "directory") {
@@ -74,7 +79,13 @@ export function buildSources(
       kind: "document",
       ...(path ? { path } : {}),
       scope,
-      writable: path ? isWritablePath(path, scope, ctx.exists) : false,
+      writable: path
+        ? isWritablePath(
+            path,
+            scope,
+            (candidate) => ctx.exists(candidate) && (ctx.writable?.(candidate) ?? true),
+          )
+        : false,
       entries: (entry.info.plugins ?? []) as PluginEntry[],
       priority,
     }

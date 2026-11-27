@@ -42,3 +42,20 @@ test("local plugin discovery acts as a declaration at priority zero", () => {
   )
   assert.equal(scanState("acme", events).enabled, false)
 })
+
+test("local discovery stays below document controls at real directory priority", () => {
+  const exact = buildStateEvents(
+    [],
+    [controlAt(1, "global", "-skill-usage")],
+    [{ path: "/p/skill-usage.ts", scope: "global", priority: 3, id: "skill-usage" }],
+  )
+  assert.equal(scanState("skill-usage", exact).enabled, false)
+
+  const wildcard = buildStateEvents(
+    [],
+    [controlAt(1, "project", "-skill-usage*")],
+    [{ path: "/p/skill-usage.ts", scope: "global", priority: 3, id: "skill-usage" }],
+  )
+  assert.equal(scanState("skill-usage", wildcard).enabled, false)
+  assert.equal(scanState("skill-usage", wildcard).reason, "wildcard")
+})

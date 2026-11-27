@@ -1,10 +1,15 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import {
+  canonicalPath,
   classifyPath,
   displayPath,
   globalConfigDir,
   globalConfigPath,
+  isWritableFile,
   isWritablePath,
   projectConfigPath,
 } from "../src/paths.ts"
@@ -39,4 +44,35 @@ test("default config paths are deterministic", () => {
 
 test("displayPath abbreviates home", () => {
   assert.equal(displayPath("/home/me/proj/file", "/home/me"), "~/proj/file")
+})
+
+test("isWritableFile rejects directories and read-only files", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "plugin-menu-paths-"))
+  const file = join(dir, "opencode.jsonc")
+  writeFileSync(file, "{}")
+  t.after(() => chmodSync(file, 0o600))
+
+  assert.equal(isWritableFile(file), true)
+  assert.equal(isWritableFile(dir), false)
+
+  chmodSync(file, 0o400)
+  assert.equal(isWritableFile(file), false)
+})
+
+test("canonicalPath follows a symlinked ancestor", () => {
+  const root = mkdtempSync(join(tmpdir(), "plugin-menu-paths-"))
+  const location = join(root, "project")
+  const outside = join(root, "outside")
+  mkdirSync(location)
+  mkdirSync(outside)
+  symlinkSync(outside, join(location, ".opencode"), "dir")
+
+  assert.equal(
+    canonicalPath(join(location, ".opencode", "opencode.jsonc")),
+    join(realpathSync(outside), "opencode.jsonc"),
+  )
+  assert.equal(
+    classifyPath(join(location, ".opencode", "opencode.jsonc"), join(root, "global"), location),
+    "external",
+  )
 })

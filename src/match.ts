@@ -34,33 +34,53 @@ export function resolveDeclarationIds(
   serverPlugins: readonly PluginInfo[],
   cachedIds: Readonly<Record<string, string>>,
 ): void {
-  const byTarget = new Map<string, string>()
-  const byPath = new Map<string, string>()
-  const byNormalized = new Map<string, string>()
+  const packageByTarget = new Map<string, string>()
+  const packageByNormalized = new Map<string, string | null>()
+  const localByPath = new Map<string, string>()
+  const localByBasename = new Map<string, string | null>()
 
   for (const plugin of serverPlugins) {
     if (!plugin.id) continue
     if (plugin.source.type === "package") {
-      byTarget.set(plugin.source.target, plugin.id)
-      byNormalized.set(normalizePackageSpec(plugin.source.target), plugin.id)
+      packageByTarget.set(plugin.source.target, plugin.id)
+      setUnique(packageByNormalized, normalizePackageSpec(plugin.source.target), plugin.id)
     } else if (plugin.source.type === "local") {
-      byPath.set(plugin.source.path, plugin.id)
-      byNormalized.set(basename(plugin.source.path), plugin.id)
+      localByPath.set(plugin.source.path, plugin.id)
+      setUnique(localByBasename, basename(plugin.source.path), plugin.id)
     }
   }
 
   for (const declaration of declarations) {
     if (declaration.id) continue
 
-    const cached = cachedIds[sourceKey(declaration)]
     if (declaration.kind === "local") {
       const path = declaration.resolvedPath ?? declaration.spec
-      declaration.id = byPath.get(path) ?? byNormalized.get(basename(path)) ?? cached
+      declaration.id =
+        localByPath.get(path) ??
+        unique(localByBasename, basename(path)) ??
+        cachedIds[sourceKey(declaration)]
     } else {
       declaration.id =
-        byTarget.get(declaration.spec) ??
-        byNormalized.get(normalizePackageSpec(declaration.spec)) ??
-        cached
+        packageByTarget.get(declaration.spec) ??
+        unique(packageByNormalized, normalizePackageSpec(declaration.spec)) ??
+        cachedIds[sourceKey(declaration)] ??
+        cachedIds[`package:${normalizePackageSpec(declaration.spec)}`]
     }
   }
+}
+
+function setUnique(
+  map: Map<string, string | null>,
+  key: string,
+  value: string,
+): void {
+  if (!map.has(key)) {
+    map.set(key, value)
+    return
+  }
+  if (map.get(key) !== value) map.set(key, null)
+}
+
+function unique(map: Map<string, string | null>, key: string): string | undefined {
+  return map.get(key) ?? undefined
 }

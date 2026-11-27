@@ -91,7 +91,7 @@ function parseOrThrow(text: string): unknown {
 
 function pluginsNodeOrThrow(text: string): Node | undefined {
   const errors: ParseError[] = []
-  const root = parseTree(text, errors)
+  const root = parseTree(text, errors, { allowTrailingComma: true, disallowComments: false })
   if (errors.length > 0 || !root) {
     const error = errors[0]
     throw new Error(

@@ -39,6 +39,7 @@ export interface BuildRowsInput {
   globalDir: string
   location: string
   exists: (path: string) => boolean
+  writable?: (path: string) => boolean
 }
 
 export function buildRows(input: BuildRowsInput): {
@@ -50,6 +51,7 @@ export function buildRows(input: BuildRowsInput): {
     globalDir: input.globalDir,
     location: input.location,
     exists: input.exists,
+    writable: input.writable,
   })
   const serverPlugins = input.serverPlugins.filter((plugin) => plugin.source.type !== "builtin")
   const localPlugins = scanLocalPlugins(sources)
@@ -281,7 +283,19 @@ function rowStatus(
   }
 
   if (candidate.server?.state.status === "active") {
-    return { kind: "on", reloadPending: !full?.enabled }
+    return {
+      kind: "on",
+      reloadPending: !full?.enabled,
+      ...(full && !full.enabled
+        ? {
+            pending: {
+              scope: full.scope,
+              reason: full.reason === "wildcard" ? ("wildcard" as const) : ("exact" as const),
+              ...(full.pattern ? { pattern: full.pattern } : {}),
+            },
+          }
+        : {}),
+    }
   }
 
   if (!full?.enabled) {

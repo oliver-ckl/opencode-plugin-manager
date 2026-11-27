@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { parse } from "jsonc-parser"
+import { parse, type ParseError } from "jsonc-parser"
 import { addControl, createConfig, removeControl } from "../src/config-edit.ts"
 
 function tempFile(content: string): string {
@@ -14,7 +14,13 @@ function tempFile(content: string): string {
 }
 
 function plugins(file: string): string[] {
-  return (parse(readFileSync(file, "utf8")) as { plugins: string[] }).plugins
+  const errors: ParseError[] = []
+  const value = parse(readFileSync(file, "utf8"), errors, {
+    allowTrailingComma: true,
+    disallowComments: false,
+  }) as { plugins: string[] }
+  assert.deepEqual(errors, [])
+  return value.plugins
 }
 
 const before = `{
@@ -79,4 +85,28 @@ test("createConfig writes schema and one control, and refuses to overwrite", () 
   assert.deepEqual(plugins(file), ["-acme"])
   assert.equal((parse(readFileSync(file, "utf8")) as { $schema: string }).$schema, "https://opencode.ai/config.json")
   assert.throws(() => createConfig(file, "other"))
+})
+
+test("trailing commas in plugins are preserved and editable", () => {
+  const file = tempFile(`{
+  // keep
+  "plugins": [
+    "acme", // pin
+  ],
+  "model": "x",
+}
+`)
+  addControl(file, "acme")
+  assert.deepEqual(plugins(file), ["acme", "-acme"])
+  assert.match(readFileSync(file, "utf8"), /keep/)
+  assert.match(readFileSync(file, "utf8"), /pin/)
+})
+
+test("removeControl handles multiple exact entries in a trailing-comma array", () => {
+  const file = tempFile(`{
+  "plugins": ["-acme", "-acme", "acme",],
+}
+`)
+  assert.equal(removeControl(file, "acme"), true)
+  assert.deepEqual(plugins(file), ["acme"])
 })

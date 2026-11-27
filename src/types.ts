@@ -4,7 +4,15 @@ import type { Declaration, DocumentSource } from "./sources.ts"
 export type Scope = "global" | "project" | "external" | "server"
 
 export type RowStatus =
-  | { kind: "on"; reloadPending: boolean }
+  | {
+      kind: "on"
+      reloadPending: boolean
+      pending?: {
+        scope: Scope
+        reason: "exact" | "wildcard"
+        pattern?: string
+      }
+    }
   | { kind: "failed"; error: string }
   | { kind: "off"; scope: Scope; reason: "exact" | "wildcard"; source?: DocumentSource; pattern?: string }
   | { kind: "off-in-project"; reason: "exact" | "wildcard"; source?: DocumentSource; pattern?: string }

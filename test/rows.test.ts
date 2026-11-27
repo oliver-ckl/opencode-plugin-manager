@@ -132,4 +132,98 @@ test("unmatched exact control is reported, not a row", () => {
   assert.equal(result.rows.length, 1)
   assert.equal(result.unmatchedControls.length, 1)
   assert.equal(result.unmatchedControls[0].value, "-other")
+  assert.equal(result.unmatchedControls[0].source.path, globalPath)
+})
+
+test("unmatched wildcard control is reported with its pattern and file", () => {
+  const result = rows([document(globalPath, ["acme", "-other*"])])
+  assert.equal(result.unmatchedControls.length, 1)
+  assert.equal(result.unmatchedControls[0].pattern, "other*")
+  assert.equal(result.unmatchedControls[0].source.path, globalPath)
+})
+
+test("an active server with config off reports reload pending", () => {
+  const exact = rows([document(globalPath, ["acme", "-acme"])], [serverPlugin("acme", "acme")])
+  assert.equal(exact.rows[0].status.kind, "on")
+  assert.equal(exact.rows[0].status.kind === "on" && exact.rows[0].status.reloadPending, true)
+  assert.equal(
+    exact.rows[0].status.kind === "on" && exact.rows[0].status.pending?.reason,
+    "exact",
+  )
+
+  const wildcard = rows([document(globalPath, ["acme", "-acme*"])], [serverPlugin("acme", "acme")])
+  assert.equal(
+    wildcard.rows[0].status.kind === "on" && wildcard.rows[0].status.pending?.reason,
+    "wildcard",
+  )
+  assert.equal(
+    wildcard.rows[0].status.kind === "on" && wildcard.rows[0].status.pending?.pattern,
+    "acme*",
+  )
+})
+
+test("an active server with a project override reports project pending", () => {
+  const result = rows(
+    [document(globalPath, ["acme"]), document(projectPath, ["-acme"])],
+    [serverPlugin("acme", "acme")],
+  )
+  assert.equal(result.rows[0].status.kind, "on")
+  assert.equal(
+    result.rows[0].status.kind === "on" && result.rows[0].status.pending?.scope,
+    "project",
+  )
+})
+
+test("a document control disables an auto-discovered local plugin", () => {
+  const root = mkdtempSync(join(tmpdir(), "plugin-menu-local-"))
+  const globalRoot = join(root, "global")
+  const projectRoot = join(root, "project")
+  mkdirSync(join(globalRoot, "plugins"), { recursive: true })
+  mkdirSync(projectRoot, { recursive: true })
+  const pluginPath = join(globalRoot, "plugins", "skill-usage.ts")
+  writeFileSync(pluginPath, "")
+  const cached = { [`path:${pluginPath}`]: "skill-usage" }
+  const configs = [
+    document(join(globalRoot, "opencode.jsonc"), ["-skill-usage"]),
+    directory(globalRoot),
+  ]
+
+  const result = buildRows({
+    configs,
+    serverPlugins: [],
+    cachedIds: cached,
+    globalDir: globalRoot,
+    location: projectRoot,
+    exists: () => true,
+  })
+
+  const row = result.rows.find((entry) => entry.id === "skill-usage")
+  assert.equal(row?.status.kind, "off")
+  assert.equal(row?.status.kind === "off" && row.status.scope, "global")
+  assert.equal(row?.configEnabled, false)
+  assert.equal(row?.canToggleScope, true)
+})
+
+test("removing the control re-enables an auto-discovered local plugin", () => {
+  const root = mkdtempSync(join(tmpdir(), "plugin-menu-local-"))
+  const globalRoot = join(root, "global")
+  const projectRoot = join(root, "project")
+  mkdirSync(join(globalRoot, "plugins"), { recursive: true })
+  mkdirSync(projectRoot, { recursive: true })
+  const pluginPath = join(globalRoot, "plugins", "skill-usage.ts")
+  writeFileSync(pluginPath, "")
+  const cached = { [`path:${pluginPath}`]: "skill-usage" }
+
+  const result = buildRows({
+    configs: [document(join(globalRoot, "opencode.jsonc"), []), directory(globalRoot)],
+    serverPlugins: [],
+    cachedIds: cached,
+    globalDir: globalRoot,
+    location: projectRoot,
+    exists: () => true,
+  })
+
+  const row = result.rows.find((entry) => entry.id === "skill-usage")
+  assert.equal(row?.status.kind, "not-loaded")
+  assert.equal(row?.configEnabled, true)
 })

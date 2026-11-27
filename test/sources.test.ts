@@ -1,10 +1,11 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, chmodSync, existsSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { directory, document } from "./fixtures.ts"
 import { buildSources, parsePluginEntries, scanLocalPlugins } from "../src/sources.ts"
+import { isWritableFile } from "../src/paths.ts"
 
 const globalDir = "/home/me/.config/opencode"
 const location = "/home/me/proj"
@@ -105,4 +106,21 @@ test("local plugin files and package dirs are discovered", () => {
     found.map((plugin) => basename(plugin.path)).sort(),
     ["a.ts", "b.js", "c"],
   )
+})
+
+test("read-only config files are not writable when an access check is provided", (t) => {
+  const tempDir = mkdtempSync(join(tmpdir(), "plugin-menu-readonly-"))
+  const file = join(tempDir, "opencode.jsonc")
+  writeFileSync(file, "{}")
+  chmodSync(file, 0o400)
+  t.after(() => chmodSync(file, 0o600))
+
+  const sources = buildSources([document(file, [])], {
+    globalDir,
+    location: tempDir,
+    exists: existsSync,
+    writable: isWritableFile,
+  })
+  const source = sources[0]
+  assert.equal(source.kind === "document" && source.writable, false)
 })

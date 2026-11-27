@@ -1,12 +1,13 @@
-import type { ConfigEntry } from "@opencode/client"
 import { usePlugin } from "@opencode/plugin/tui"
 import { existsSync } from "node:fs"
 import { For, Show, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { disablePlugin, enablePlugin } from "../actions.ts"
 import { mergeCachedIds } from "../cache.ts"
-import { displayPath, globalConfigDir } from "../paths.ts"
+import { loadPluginData } from "../load.ts"
+import { displayPath, globalConfigDir, isWritableFile } from "../paths.ts"
 import { buildRows } from "../rows.ts"
-import type { Source } from "../sources.ts"
+import { isLocalServer } from "../server.ts"
+import type { Control, Source } from "../sources.ts"
 import { defaultConfigPath } from "../targets.ts"
 import type { PluginRow, RowStatus, Scope } from "../types.ts"
 import { visibleWindow } from "../window.ts"
@@ -20,10 +21,12 @@ export function PluginMenu(props: { onClose: () => void }) {
   const context = usePlugin()
   const [rows, setRows] = createSignal<PluginRow[]>([])
   const [sources, setSources] = createSignal<Source[]>([])
-  const [unmatched, setUnmatched] = createSignal(0)
+  const [unmatched, setUnmatched] = createSignal<Control[]>([])
   const [selected, setSelected] = createSignal(0)
   const [error, setError] = createSignal<string>()
   const [loading, setLoading] = createSignal(true)
+  const [serverLocal, setServerLocal] = createSignal(false)
+  const [serverError, setServerError] = createSignal<string>()
   const [idCache, updateIdCache] = context.storage.store<Record<string, string>>(
     "plugin-menu.ids",
     { initial: {} },
@@ -31,7 +34,7 @@ export function PluginMenu(props: { onClose: () => void }) {
 
   const location = () => context.location?.directory ?? process.cwd()
   const globalDir = () => globalConfigDir()
-  const readOnly = () => !existsSync(location())
+  const readOnly = () => !serverLocal() || !existsSync(location())
   const selectedRow = () => rows()[selected()]
 
   const base = () => context.theme.text.base
@@ -41,32 +44,49 @@ export function PluginMenu(props: { onClose: () => void }) {
     setLoading(true)
     setError(undefined)
     try {
-      const configs = await context.client.config.get(
-        context.location ? { location: context.location } : undefined,
-      )
-      const pluginResult = await context.client.plugin.list(
-        context.location ? { location: context.location } : undefined,
-      )
+      try {
+        const info = await context.client.server.info()
+        setServerLocal(isLocalServer(info))
+        setServerError(undefined)
+      } catch (caught) {
+        setServerLocal(false)
+        setServerError(messageFor(caught))
+      }
 
-      const merged = mergeCachedIds(idCache, pluginResult.data)
+      const snapshot = await loadPluginData({
+        getConfigs: () =>
+          context.client.config.get(
+            context.location ? { location: context.location } : undefined,
+          ),
+        getPlugins: () =>
+          context.client.plugin.list(
+            context.location ? { location: context.location } : undefined,
+          ),
+      })
+
+      const merged = mergeCachedIds(idCache, snapshot.serverPlugins)
       void updateIdCache((draft) => {
         for (const key of Object.keys(draft)) delete draft[key]
         Object.assign(draft, merged)
       })
 
       const result = buildRows({
-        configs: configs as ConfigEntry[],
-        serverPlugins: pluginResult.data,
+        configs: snapshot.configs,
+        serverPlugins: snapshot.serverPlugins,
         cachedIds: merged,
         globalDir: globalDir(),
         location: location(),
         exists: existsSync,
+        writable: isWritableFile,
       })
 
       setRows(result.rows)
       setSources(result.sources)
-      setUnmatched(result.unmatchedControls.length)
+      setUnmatched(result.unmatchedControls)
       setSelected((current) => Math.max(0, Math.min(current, result.rows.length - 1)))
+      if (snapshot.runtimeError) {
+        setError(`Runtime state unavailable: ${snapshot.runtimeError}`)
+      }
     } catch (caught) {
       setError(messageFor(caught))
     } finally {
@@ -229,7 +249,15 @@ export function PluginMenu(props: { onClose: () => void }) {
       </box>
 
       <Show when={readOnly()}>
-        <text fg={muted()}>READ-ONLY: this location is not available locally.</text>
+        <text fg={muted()}>
+          {serverLocal()
+            ? "READ-ONLY: this location is not available locally."
+            : "READ-ONLY: connected to a remote server or server identity is unavailable."}
+        </text>
+      </Show>
+
+      <Show when={serverError()}>
+        <text fg={muted()}>Server identity check failed: {serverError()}</text>
       </Show>
 
       <Show when={error()}>
@@ -264,8 +292,17 @@ export function PluginMenu(props: { onClose: () => void }) {
 
       <box flexGrow={1} />
 
-      <Show when={unmatched() > 0}>
-        <text fg={muted()}>{unmatched()} unmatched control entries</text>
+      <Show when={unmatched().length > 0}>
+        <For each={unmatched().slice(0, 3)}>
+          {(control) => (
+            <text fg={muted()}>
+              Unmatched: {control.value} ({control.source.path ?? "console"})
+            </text>
+          )}
+        </For>
+        <Show when={unmatched().length > 3}>
+          <text fg={muted()}>…and {unmatched().length - 3} more</text>
+        </Show>
       </Show>
 
       <text fg={muted()}>↑↓ move · space toggle · p off in project · r refresh · esc close</text>
@@ -307,13 +344,23 @@ function marker(status: RowStatus): string {
 function statusText(row: PluginRow): string {
   switch (row.status.kind) {
     case "on":
-      return row.status.reloadPending ? "on (reload pending)" : "on"
+      if (!row.status.reloadPending) return "on"
+      if (row.status.pending?.scope === "project") {
+        return row.status.pending.reason === "wildcard"
+          ? `on (off in project by wildcard ${row.status.pending.pattern}, reload pending)`
+          : "on (off in project, reload pending)"
+      }
+      return row.status.pending?.reason === "wildcard"
+        ? `on (off by wildcard ${row.status.pending.pattern}, reload pending)`
+        : "on (config off, reload pending)"
     case "failed":
       return "failed"
     case "off":
       return `off (${row.status.scope})`
     case "off-in-project":
-      return "off in this project"
+      return row.status.reason === "wildcard"
+        ? `off in this project (wildcard ${row.status.pattern})`
+        : "off in this project"
     case "shadowed":
       return `shadowed by ${row.status.by}`
     case "not-loaded":
@@ -326,6 +373,17 @@ function statusText(row: PluginRow): string {
 function toggleMessage(row: PluginRow): string {
   switch (row.status.kind) {
     case "on":
+      if (row.status.reloadPending && row.status.pending) {
+        const pending = row.status.pending
+        if (pending.scope === "project") {
+          return pending.reason === "wildcard"
+            ? `${row.id} still off in this project (${pending.pattern}); reload pending`
+            : `${row.id} off in this project; reload pending`
+        }
+        return pending.reason === "wildcard"
+          ? `${row.id} still off (${pending.pattern}); reload pending`
+          : `${row.id} off; reload pending`
+      }
       return `${row.id} on`
     case "off":
       if (row.status.reason === "wildcard") {
@@ -336,7 +394,9 @@ function toggleMessage(row: PluginRow): string {
       }
       return `${row.id} off (${row.status.scope})`
     case "off-in-project":
-      return `${row.id} off in this project`
+      return row.status.reason === "wildcard"
+        ? `${row.id} still off in this project (${row.status.pattern})`
+        : `${row.id} off in this project`
     case "failed":
       return `${row.id} failed`
     case "not-loaded":

@@ -44,7 +44,7 @@ export function buildStateEvents(
       id: plugin.id,
       kind: "declaration",
       scope: plugin.scope,
-      priority: plugin.priority,
+      priority: 0,
       index: -1,
     })
   }
