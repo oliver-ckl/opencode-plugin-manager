@@ -307,7 +307,7 @@ export function PluginMenu() {
       </For>
 
       <Show when={selectedRow()}>
-        <text fg={muted()} wrapMode="none">
+        <text fg={muted()} wrapMode="char">
           {selectedRow()?.detail}
         </text>
       </Show>
